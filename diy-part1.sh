@@ -18,3 +18,4 @@
 
 git clone https://github.com/cokebar/openwrt-vlmcsd package/openwrt-vlmcsd
 git clone https://github.com/winds365/luci-app-vlmcsd package/luci-app-vlmcsd
+git clone https://github.com/yichya/luci-app-xray package/luci-app-xray
