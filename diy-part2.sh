@@ -15,4 +15,3 @@
 
 sed -i 's/192.168.1.1/192.168.0.250/g' package/base-files/files/bin/config_generate
 sed -i 's/modprobe ksmbd/sleep 3 \&\& modprobe ksmbd/g' package/feeds/packages/ksmbd-tools/files/ksmbd.init
-sed -i 's/KERNEL_PATCHVER:=5.4/KERNEL_PATCHVER:=5.10/g' target/linux/ramips/Makefile
