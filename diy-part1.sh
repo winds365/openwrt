@@ -16,7 +16,5 @@
 # Add a feed source
 #sed -i '$a src-git lienol https://github.com/Lienol/openwrt-package' feeds.conf.default
 
-git clone https://github.com/cokebar/openwrt-vlmcsd package/openwrt-vlmcsd
-git clone https://github.com/winds365/luci-app-vlmcsd package/luci-app-vlmcsd
-#git clone https://github.com/yichya/luci-app-xray package/luci-app-xray
-#git clone https://github.com/yichya/openwrt-xray package/openwrt-xray
+#git clone https://github.com/cokebar/openwrt-vlmcsd package/openwrt-vlmcsd
+#git clone https://github.com/winds365/luci-app-vlmcsd package/luci-app-vlmcsd
