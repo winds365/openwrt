@@ -14,6 +14,6 @@
 #sed -i 's/192.168.1.1/192.168.50.5/g' package/base-files/files/bin/config_generate
 
 sed -i 's/192.168.1.1/192.168.0.250/g' package/base-files/files/bin/config_generate
-sed -i 's/modprobe ksmbd/sleep 3 \&\& modprobe ksmbd/g' package/feeds/packages/ksmbd-tools/files/ksmbd.init
+#sed -i 's/modprobe ksmbd/sleep 3 \&\& modprobe ksmbd/g' package/feeds/packages/ksmbd-tools/files/ksmbd.init
 #sed -i 's/3.4.3/3.4.4/g' package/kernel/ksmbd/Makefile
 #sed -i 's/a910c55d9e6924775e00504eddd00b49788603af29d0772cb9fb6722c189f628/694960bd0c01de8c4dba0087515343875e6b29bc11bb6b663b8499c66fe0f842/g' package/kernel/ksmbd/Makefile
