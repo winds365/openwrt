@@ -18,3 +18,4 @@
 
 #git clone https://github.com/flytosky-f/openwrt-vlmcsd package/openwrt-vlmcsd
 #git clone https://github.com/ssuperh/luci-app-vlmcsd-new package/luci-app-vlmcsd-new
+echo "src-git kms https://github.com/gaoderby/luci-app-kms.git" >> feeds.conf.default
