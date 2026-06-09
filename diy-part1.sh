@@ -15,7 +15,7 @@
 
 # Add a feed source
 #sed -i '$a src-git lienol https://github.com/Lienol/openwrt-package' feeds.conf.default
+sed -i '$a src-git kms https://github.com/gaoderby/luci-app-kms.git' feeds.conf.default
 
 #git clone https://github.com/flytosky-f/openwrt-vlmcsd package/openwrt-vlmcsd
 #git clone https://github.com/ssuperh/luci-app-vlmcsd-new package/luci-app-vlmcsd-new
-echo "src-git kms https://github.com/gaoderby/luci-app-kms.git" >> feeds.conf.default
