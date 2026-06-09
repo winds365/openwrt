@@ -111,11 +111,11 @@ jobs:
           chmod +x $DIY_P2_SH
           cd openwrt
           $GITHUB_WORKSPACE/$DIY_P2_SH
-          
+
       - name: SSH Connection
         if: ${{ github.event.inputs.ssh == 'true' }}
         uses: mxschmitt/action-tmate@v3
-  
+
       - name: Download Package
         run: |
           cd openwrt
