@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       ssh:
-        description: Enable SSH connection
+        description: "Enable SSH connection"
         required: false
         default: "false"
 
@@ -15,79 +15,70 @@ permissions:
 env:
   REPO_URL: https://github.com/openwrt/openwrt
   REPO_BRANCH: master
-
   FEEDS_CONF: feeds.conf.default
   CONFIG_FILE: .config
   DIY_P1_SH: diy-part1.sh
   DIY_P2_SH: diy-part2.sh
-
-  UPLOAD_BIN_DIR: false
-  UPLOAD_FIRMWARE: true
-
   TZ: Asia/Shanghai
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
+    timeout-minutes: 360
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Free Disk Space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: false
+
       - name: Check Environment
         run: |
           echo "CPU Information"
           lscpu
-
-          echo ""
-          echo "Memory Information"
+          echo -e "\nMemory Information"
           free -h
-
-          echo ""
-          echo "Disk Information"
+          echo -e "\nDisk Information"
           df -hT
+          echo -e "\nOS Information"
+          cat /etc/os-release
 
       - name: Initialize Environment
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
-          docker system prune -af || true
-
-          sudo rm -rf \
-            /usr/share/dotnet \
-            /opt/ghc \
-            /usr/local/share/boost \
-            /usr/local/lib/android
-
           sudo apt-get update
           sudo apt-get install -y \
-            build-essential clang flex bison gawk gcc-multilib g++-multilib \
-            libc6-dev libc6-dev-i386 gettext git libncurses-dev libssl-dev \
-            make patch pkgconf python3 python3-setuptools rsync swig unzip wget curl file \
-            zlib1g-dev bzip2 xxd cpio cmake ninja-build p7zip-full device-tree-compiler \
-            python3-pyelftools ccache
-
-          sudo apt-get autoremove -y
+            bzip2 g++ gawk gcc git glibc-source libncurses-dev make \
+            python3 python3-setuptools unzip wget curl file patch
           sudo apt-get clean
-
           sudo timedatectl set-timezone "$TZ"
-
           sudo mkdir -p /workdir
           sudo chown -R "$USER:$USER" /workdir
 
       - name: Clone Source Code
         working-directory: /workdir
         run: |
-          git clone $REPO_URL -b $REPO_BRANCH openwrt
+          git clone --depth 1 $REPO_URL -b $REPO_BRANCH openwrt
           ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt
 
       - name: Cache Downloads
         uses: actions/cache@v4
         with:
           path: openwrt/dl
-          key: openwrt-dl-${{ hashFiles('.config') }}
+          key: openwrt-dl-${{ runner.os }}-${{ env.REPO_BRANCH }}-${{ hashFiles('feeds.conf.default', '.config') }}
           restore-keys: |
-            openwrt-dl-
+            openwrt-dl-${{ runner.os }}-${{ env.REPO_BRANCH }}-
+            openwrt-dl-${{ runner.os }}-
 
       - name: Load Custom Feeds
         run: |
@@ -96,11 +87,11 @@ jobs:
           cd openwrt
           $GITHUB_WORKSPACE/$DIY_P1_SH
 
-      - name: Update Feeds
-        run: cd openwrt && ./scripts/feeds update -a
-
-      - name: Install Feeds
-        run: cd openwrt && ./scripts/feeds install -a
+      - name: Update & Install Feeds
+        run: |
+          cd openwrt
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
 
       - name: Load Custom Configuration
         run: |
@@ -113,6 +104,9 @@ jobs:
       - name: SSH Connection
         if: ${{ github.event.inputs.ssh == 'true' }}
         uses: mxschmitt/action-tmate@v3
+        timeout-minutes: 60
+        with:
+          limit-access-to-actor: true
 
       - name: Download Package
         run: |
@@ -125,13 +119,23 @@ jobs:
         id: compile
         run: |
           cd openwrt
+          echo -e "$(nproc) thread compile"
           make -j$(nproc) || make -j1 V=s
           echo "status=success" >> $GITHUB_OUTPUT
           echo "FILE_DATE=_$(date +'%Y%m%d%H%M')" >> $GITHUB_ENV
+
+      - name: Organize Files
+        id: organize
+        if: ${{ steps.compile.outputs.status == 'success' }}
+        run: |
+          cd openwrt/bin/targets/*/*
+          rm -rf packages
+          echo "FIRMWARE=$PWD" >> $GITHUB_ENV
 
       - name: Upload Firmware
         uses: actions/upload-artifact@v4
         if: ${{ steps.compile.outputs.status == 'success' }}
         with:
           name: OpenWrt_firmware${{ env.FILE_DATE }}
-          path: openwrt/bin/targets
+          path: ${{ env.FIRMWARE }}
+          retention-days: 7
