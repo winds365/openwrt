@@ -26,10 +26,15 @@ env:
   DIY_DIR: diy
   # The one zte/zx279133 profile to build (target/linux/zte/image/pon-onus.mk).
   ZTE_DEVICE: zte_f7005mv3
-  # Pure AP: packages to strip from the image (no DNS, DHCP or PPPoE, bootstrap
-  # theme only). They are device defaults, so they are removed per device with
-  # apk del -- every name must exist or the whole removal is skipped.
-  ZTE_TRIM: dnsmasq-full odhcpd-ipv6only odhcp6c ppp ppp-mod-pppoe luci-proto-ppp luci-theme-design
+  # Packages stripped from the image with apk del, because they are pulled in
+  # regardless of CONFIG_PACKAGE_* (device defaults or Kconfig selects). Every
+  # name must exist in the image or the whole removal is skipped. Groups:
+  #   pure AP: no DNS/DHCP/PPPoE, bootstrap theme only
+  #   wsdd2: force-selected by ksmbd-server
+  #   tunnel userspace, IPv6 transition scripts and transparent-proxy support
+  #   that an AP has no use for (their kernel modules stay: the ZTE NPU stack
+  #   hard-depends on them), plus LUKS/TPM-free extras and CLI/SFTP tools
+  ZTE_TRIM: dnsmasq-full odhcpd-ipv6only odhcp6c ppp ppp-mod-pppoe luci-proto-ppp luci-theme-design wsdd2 6in4 6rd ds-lite gre luci-proto-gre wireguard-tools luci-proto-wireguard xfrm luci-proto-xfrm kmod-macsec kmod-dm i2c-tools kmod-nf-tproxy kmod-nft-tproxy openssl-util openssh-sftp-server
 
 jobs:
   build:
@@ -54,7 +59,7 @@ jobs:
             7zip ack antlr3 asciidoc autoconf automake autopoint binutils bison \
             build-essential bzip2 ccache clang cmake cpio curl device-tree-compiler \
             fastjar file flex g++-multilib gawk gcc-multilib gettext genisoimage \
-            git gperf help2man intltool jq libc6-dev-i386 libelf-dev libfuse-dev \
+            git gperf help2man intltool jq libc6-dev-i386 libclang-dev libelf-dev libfuse-dev \
             libglib2.0-dev libgmp-dev libltdl-dev libmpc-dev libmpfr-dev \
             libncurses-dev libnsl-dev libpython3-dev libreadline-dev libssl-dev \
             libtool llvm ninja-build patch pkgconf python3 python3-dev \
@@ -110,6 +115,7 @@ jobs:
             CONFIG_PACKAGE_luci-app-ksmbd=y
             CONFIG_PACKAGE_luci-app-vlmcsd=y
             CONFIG_PACKAGE_smartdns=y  # Sources from diy-part1.sh (pymumu/openwrt-smartdns).
+            CONFIG_PACKAGE_smartdns-ui=y  # Rust dashboard; also builds the Rust toolchain.
             CONFIG_PACKAGE_luci-app-smartdns=y
             CONFIG_PACKAGE_luci-i18n-smartdns-zh-cn=y
             CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
@@ -211,7 +217,7 @@ jobs:
           for pkg in luci-i18n-base-zh-cn default-settings autocore-arm block-mount \
                      luci-app-ksmbd ksmbd-server kmod-fs-ksmbd \
                      luci-app-vlmcsd firewall4 luci-app-firewall luci-i18n-firewall-zh-cn \
-                     smartdns luci-app-smartdns luci-i18n-smartdns-zh-cn \
+                     smartdns smartdns-ui luci-app-smartdns luci-i18n-smartdns-zh-cn \
                      kmod-zte-npu-pon zte-pon-tools luci-app-zte-pon kmod-zte-direct-ge \
                      kmod-phy-realtek kmod-usb3 kmod-usb-storage kmod-usb-storage-uas \
                      kmod-zte-npu kmod-zte-fnoffload kmod-npu-tun npu-qos sqm-npu-policy; do
@@ -236,14 +242,19 @@ jobs:
           mv ../sha256sums .
           echo "Built \`$image\` for $ZTE_DEVICE." >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Stage verified release assets
+      - name: Stamp the artifact name
+        env:
+          TZ: Asia/Shanghai
+        run: echo "FILE_DATE=$(date +'%Y%m%d-%H%M')" >> "$GITHUB_ENV"
+
+      # No GitHub Release: each run keeps its own artifact for two weeks.
+      - name: Stage verified firmware artifact
         uses: actions/upload-artifact@v7
         with:
-          name: lede-zte-zx279133
+          name: lede-zte-zx279133-${{ env.FILE_DATE }}
           path: firmware/
           if-no-files-found: error
-          overwrite: true
-          retention-days: 3
+          retention-days: 14
 
       - name: Upload build diagnostics
         if: failure()
@@ -255,39 +266,3 @@ jobs:
             logs/
           include-hidden-files: true
           if-no-files-found: warn
-
-  release:
-    name: Publish ZTE firmware
-    needs: build
-    runs-on: ubuntu-26.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: lede-zte-zx279133
-          path: firmware
-
-      - name: Create GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TZ: Asia/Shanghai
-        run: |
-          cd firmware
-          sha256sum -c sha256sums
-          test "$(cat workflow-revision.txt)" = "$GITHUB_SHA"
-          version="$(date +%Y.%m.%d)-$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
-          cat > "$RUNNER_TEMP/notes.md" <<EOF
-          LEDE firmware for ${ZTE_DEVICE} (ZTE ZX279133).
-
-          - LEDE commit $(cat source-revision.txt) from $REPO_URL
-          - Workflow commit ${GITHUB_SHA}
-          - Image: $(jq -r '.profiles[].images[].name' profiles.json)
-          - Sysupgrade image only; no initramfs build
-
-          The manifest lists the packages installed in this image.
-          EOF
-          gh release create "zte-zx279133-$version" \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "LEDE ${ZTE_DEVICE} $version" \
-            --notes-file "$RUNNER_TEMP/notes.md" ./*
