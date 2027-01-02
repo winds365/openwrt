@@ -99,6 +99,9 @@ jobs:
           ./scripts/feeds install -a
 
       - name: Configure and check the ZTE profile
+        env:
+          # Authenticated API calls are not subject to the shared anonymous limit.
+          GH_TOKEN: ${{ github.token }}
         run: |
           # ramdisk is on by default for this target; only sysupgrade is wanted.
           options=(
@@ -121,8 +124,6 @@ jobs:
             CONFIG_PACKAGE_luci-app-vlmcsd=y
             # Sources from diy-part1.sh (pymumu/openwrt-smartdns).
             CONFIG_PACKAGE_smartdns=y
-            # Rust dashboard; also builds the Rust toolchain.
-            CONFIG_PACKAGE_smartdns-ui=y
             CONFIG_PACKAGE_luci-app-smartdns=y
             CONFIG_PACKAGE_luci-i18n-smartdns-zh-cn=y
             CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
@@ -142,6 +143,21 @@ jobs:
           fi
           chmod +x "$DIY_DIR/$DIY_P2_SH"
           "$DIY_DIR/$DIY_P2_SH"
+
+          # The Web UI plugin is a Rust program; building the Rust toolchain
+          # costs about 80 minutes and its CI LLVM download now 404s, so ship
+          # the official prebuilt plugin and web assets through the files/
+          # overlay instead. Both the init script and LuCI look for the plugin
+          # in /usr/lib/smartdns/.
+          url=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+            https://api.github.com/repos/smartdns/smartdns/releases/tags/nightly |
+            jq -er '.assets[] | select(.name | endswith("aarch64-openwrt-all.ipk")) | .browser_download_url')
+          mkdir -p /tmp/smartdns-rel files/usr/lib/smartdns files/usr/share/smartdns
+          curl -fsSL "$url" | tar -xz -C /tmp/smartdns-rel
+          tar -xzf /tmp/smartdns-rel/data.tar.gz -C /tmp/smartdns-rel \
+            ./usr/lib/smartdns/smartdns_ui.so ./usr/share/smartdns/wwwroot
+          install -m 755 /tmp/smartdns-rel/usr/lib/smartdns/smartdns_ui.so files/usr/lib/smartdns/
+          cp -a /tmp/smartdns-rel/usr/share/smartdns/wwwroot files/usr/share/smartdns/
 
           make defconfig
           # ZTE_ONU_COMMON_PACKAGES and the SoC defaults are apk-added to every
@@ -227,6 +243,9 @@ jobs:
           root="$kernel/target-dir-$ZTE_DEVICE"
           test -s "$root/lib/apk/db/installed"
           grep -Eq '^[[:space:]]*option[[:space:]]+lang[[:space:]]+zh_cn$' "$root/etc/config/luci"
+          # The official prebuilt Web UI plugin and its web assets.
+          test -s "$root/usr/lib/smartdns/smartdns_ui.so"
+          test -s "$root/usr/share/smartdns/wwwroot/index.html"
           test -s "$kernel/root.squashfs+pkg=$ZTE_DEVICE"
           staging_dir/host/bin/apk --root "$root" --no-logfile list --quiet \
             --manifest --no-network --repositories-file /dev/null |
@@ -236,7 +255,7 @@ jobs:
           for pkg in luci-i18n-base-zh-cn default-settings-chn autocore block-mount \
                      luci-app-ksmbd ksmbd-server kmod-fs-ksmbd \
                      luci-app-vlmcsd vlmcsd firewall4 luci-app-firewall luci-i18n-firewall-zh-cn \
-                     smartdns smartdns-ui luci-app-smartdns luci-i18n-smartdns-zh-cn \
+                     smartdns luci-app-smartdns luci-i18n-smartdns-zh-cn \
                      kmod-nnp nnp-firmware zte-core zte-client-limits zte-wan-ports \
                      zte-pon-tools luci-app-zte-pon npu-qos sqm-npu-policy \
                      kmod-usb-storage-uas luci-mod-admin-full luci-theme-bootstrap; do
