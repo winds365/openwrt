@@ -18,28 +18,18 @@ env:
   REPO_URL: https://github.com/fxfall/ZWRT
   REPO_BRANCH: master
   FEEDS_CONF: feeds.conf.default
+  # Build seed from this repository; make defconfig completes it. Named
+  # zwrt.config rather than .config because the LEDE workflow shares the
+  # repository and uses different package names.
+  CONFIG_FILE: zwrt.config
   DIY_P1_SH: diy-part1.sh
   DIY_P2_SH: diy-part2.sh
-  # This repository is only checked out for its DIY hooks. ZWRT itself is
-  # fetched into the workspace root so that every relative path below works.
+  # This repository is only checked out for its DIY hooks and config. ZWRT
+  # itself is fetched into the workspace root so that every relative path
+  # below works.
   DIY_DIR: diy
   # The one zte/zx279133 profile to build (target/linux/zte/image/pon-onus.mk).
   ZTE_DEVICE: zte_f7005mv3
-  # Packages stripped from the per-device rootfs with apk del. ZWRT first keeps
-  # only the names that are installed, so a stale name cannot void the removal,
-  # and packages that others depend on simply stay (the Verify step reports
-  # them). Groups:
-  #   pure AP: no DNS/DHCP/PPPoE, bootstrap theme only, no LuCI package page
-  #     (the luci and luci-light collections only pull that page back in)
-  #   wsdd2: force-selected by ksmbd-server
-  #   IPv6 transition scripts and protocol helpers an AP has no use for
-  #   bus/PHY tools and CLI/SFTP extras; the tunnel kmods stay because ZWRT
-  #   lists them as part of the NPU tunnel fastpath
-  ZTE_TRIM: >-
-    dnsmasq-full odhcpd-ipv6only odhcp6c ppp ppp-mod-pppoe luci-proto-ppp
-    luci-theme-design luci luci-light luci-app-package-manager
-    luci-i18n-package-manager-zh-cn wsdd2 6in4 6rd ds-lite luci-proto-gre xfrm
-    luci-proto-xfrm i2c-tools mdio-tools openssl-util openssh-sftp-server
 
 jobs:
   build:
@@ -98,45 +88,14 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
-      - name: Configure and check the ZTE profile
+      - name: Load custom configuration
         env:
           # Authenticated API calls are not subject to the shared anonymous limit.
           GH_TOKEN: ${{ github.token }}
         run: |
-          # ramdisk is on by default for this target; only sysupgrade is wanted.
-          options=(
-            CONFIG_TARGET_zte=y
-            CONFIG_TARGET_zte_zx279133=y
-            CONFIG_TARGET_MULTI_PROFILE=y
-            "CONFIG_TARGET_DEVICE_zte_zx279133_DEVICE_$ZTE_DEVICE=y"
-            '# CONFIG_TARGET_ALL_PROFILES is not set'
-            CONFIG_TARGET_PER_DEVICE_ROOTFS=y
-            CONFIG_TARGET_ROOTFS_SQUASHFS=y
-            '# CONFIG_TARGET_ROOTFS_INITRAMFS is not set'
-            CONFIG_JSON_OVERVIEW_IMAGE_INFO=y
-            CONFIG_USE_APK=y
-            CONFIG_LUCI_LANG_zh_Hans=y
-            # ZWRT's own defaults: Chinese uci-defaults and the LuCI CPU info.
-            CONFIG_PACKAGE_default-settings-chn=y
-            CONFIG_PACKAGE_autocore=y
-            CONFIG_PACKAGE_block-mount=y
-            CONFIG_PACKAGE_luci-app-ksmbd=y
-            CONFIG_PACKAGE_luci-app-vlmcsd=y
-            # Sources from diy-part1.sh (pymumu/openwrt-smartdns).
-            CONFIG_PACKAGE_smartdns=y
-            CONFIG_PACKAGE_luci-app-smartdns=y
-            CONFIG_PACKAGE_luci-i18n-smartdns-zh-cn=y
-            CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
-            CONFIG_PACKAGE_firewall4=y
-            CONFIG_PACKAGE_luci-app-firewall=y
-            CONFIG_PACKAGE_luci-i18n-firewall-zh-cn=y
-          )
-          disabled=($ZTE_TRIM)
-          printf '%s\n' "${options[@]}" > .config
-
           # Custom files overlay the root filesystem (include/image.mk copies
-          # files/ in prepare_rootfs). diy-part2.sh runs after .config is seeded
-          # and before make defconfig expands it.
+          # files/ in prepare_rootfs). diy-part2.sh runs before make defconfig
+          # so that it can still swap feed packages for local ones.
           if [ -d "$DIY_DIR/files" ]; then
             mkdir -p files
             cp -a "$DIY_DIR/files/." files/
@@ -159,20 +118,10 @@ jobs:
           install -m 755 /tmp/smartdns-rel/usr/lib/smartdns/smartdns_ui.so files/usr/lib/smartdns/
           cp -a /tmp/smartdns-rel/usr/share/smartdns/wwwroot files/usr/share/smartdns/
 
+          # The repository config is a seed; make defconfig adds every default.
+          test -s "$DIY_DIR/$CONFIG_FILE"
+          cp "$DIY_DIR/$CONFIG_FILE" .config
           make defconfig
-          # ZTE_ONU_COMMON_PACKAGES and the SoC defaults are apk-added to every
-          # profile regardless of CONFIG_PACKAGE_*; -pkg is the per-device
-          # rootfs removal syntax.
-          negatives=$(printf -- '-%s ' "${disabled[@]}")
-          negatives=${negatives% }
-          sed -i '/^CONFIG_TARGET_DEVICE_PACKAGES_zte_zx279133_DEVICE_/d' .config
-          printf 'CONFIG_TARGET_DEVICE_PACKAGES_zte_zx279133_DEVICE_%s="%s"\n' "$ZTE_DEVICE" \
-            "$negatives" >> .config
-          make defconfig
-          for option in "${options[@]}" \
-                        "CONFIG_TARGET_DEVICE_PACKAGES_zte_zx279133_DEVICE_$ZTE_DEVICE=\"$negatives\""; do
-            grep -Fx "$option" .config
-          done
           # No other profile may be enabled.
           sed -n 's/^CONFIG_TARGET_DEVICE_zte_zx279133_DEVICE_\(.*\)=y$/\1/p' .config |
             diff -u <(echo "$ZTE_DEVICE") -
@@ -270,9 +219,12 @@ jobs:
           if grep -E "$unwanted" "firmware/$prefix.manifest"; then
             echo "::error::$ZTE_DEVICE ships a package that was removed on purpose"
             exit 1
-          done
-          # Packages that dependents kept are reported here.
-          if grep -E "^($(echo "$ZTE_TRIM" | tr ' ' '|')) - " "firmware/$prefix.manifest"; then
+          fi
+          # Packages that dependents kept are reported here; the trim list is
+          # read back from the config that was built.
+          trim_re=$(sed -n 's/^CONFIG_TARGET_DEVICE_PACKAGES_zte_zx279133_DEVICE_'"$ZTE_DEVICE"'="\(.*\)"$/\1/p' .config |
+            tr ' ' '\n' | sed 's/^-//' | paste -sd '|')
+          if [ -n "$trim_re" ] && grep -E "^($trim_re) - " "firmware/$prefix.manifest"; then
             echo "::warning::$ZTE_DEVICE still ships a trimmed package (listed above)"
           fi
 
