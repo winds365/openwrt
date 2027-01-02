@@ -199,7 +199,7 @@ jobs:
             sort | sed 's/ / - /' > "firmware/$prefix.manifest"
           # ext4, xHCI and USB mass storage are built into the ZWRT kernel; only
           # UAS and ksmbd are modules.
-          for pkg in luci-i18n-base-zh-cn default-settings-chn autocore block-mount \
+          for pkg in luci-i18n-base-zh-cn autocore block-mount \
                      luci-app-ksmbd ksmbd-server kmod-fs-ksmbd \
                      luci-app-vlmcsd vlmcsd firewall4 luci-app-firewall luci-i18n-firewall-zh-cn \
                      smartdns luci-app-smartdns luci-i18n-smartdns-zh-cn \
@@ -211,8 +211,8 @@ jobs:
               exit 1
             }
           done
-          # Proxies, VPN, FTP, mesh, IPTV and the other removed or optional
-          # ZWRT plugins must stay out.
+          # Proxies, VPN, FTP, mesh, IPTV, the package manager and the other
+          # removed or optional ZWRT plugins must stay out.
           unwanted='^(openclash|ssr-plus|xray-core|vsftpd[a-z-]*|openvpn[a-z-]*|prplmesh[a-z-]*|zmesh[a-z-]*|zte-iptv[a-z-]*|package-manager|ramfree|luci-(app|i18n)-(openclash|ssr-plus|vsftpd|openvpn-server|zmesh|zte-iptv|package-manager|ramfree|flowproxy|prism|lumen)(-zh-cn)?) - '
           if grep -E "$unwanted" "firmware/$prefix.manifest"; then
             echo "::error::$ZTE_DEVICE ships a package that was removed on purpose"
